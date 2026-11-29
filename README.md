@@ -6,6 +6,28 @@ For a full description of the assignment, see the assignment handout at
 If you see any issues with the assignment handout or code, please feel free to
 raise a GitHub issue or open a pull request with a fix.
 
+## Handout errata
+
+### Section 4.2.1: Weighted sum example
+
+For an input of shape `[..., D]`, the wrapper flattens the leading dimensions
+before launching the kernel. Use the same flattened row indexing for the
+output and its upstream gradient.
+
+- In `forward`, derive `n_rows` from `x.shape[0]` after flattening `x`. Allocate
+  `y` with `torch.empty((n_rows,), device=x.device)` and pass its stride to the
+  kernel. Keep the final `y.view(output_dims)` to restore the leading dimensions.
+  For an input of shape `[B, S, D]`, the original `y.stride(0)` is `S`, so the
+  kernel can write beyond the output buffer even when the logical row is valid.
+- In `backward`, reshape `grad_out` to `(n_rows,)` before passing it and its stride
+  to the kernel. Return `grad_x.reshape(ctx.input_shape)` as the input gradient.
+- For positive embedding dimensions `D <= 8`, the tile size in the example
+  rounds down to zero. Use `max(1, triton.next_power_of_2(D) // 16)`.
+
+See [#15](https://github.com/stanford-cs336/assignment2-systems/issues/15) and
+[#19](https://github.com/stanford-cs336/assignment2-systems/issues/19) for the
+output-stride reports and the backward-pass reproduction.
+
 ## Setup
 
 This directory is organized as follows:
