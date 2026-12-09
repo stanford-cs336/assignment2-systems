@@ -1,0 +1,170 @@
+\documentclass{article}
+
+\usepackage[margin=1in]{geometry}
+\usepackage{amsmath,amssymb}
+\usepackage{enumitem}
+\usepackage{booktabs}
+\title{CS336: Assignment 2}
+\author{Hugo Koubbi}
+\date{\today}
+
+\begin{document}
+
+\maketitle
+
+\section{Question 1}
+
+\begin{tabular}{lrrrr}
+\toprule
+size & dmodel & dff & numlayers & numheads \\
+\midrule
+small & 768 & 3072 & 12 & 12 \\
+medium & 1024 & 4096 & 24 & 16 \\
+large & 1280 & 5120 & 36 & 20 \\
+xl & 2560 & 10240 & 32 & 32 \\
+10B & 4608 & 12288 & 50 & 36 \\
+\bottomrule
+\end{tabular}
+
+
+\section{Timing GPUs Cluster}
+\subsection{T4 performances}
+Mean time
+\begin{tabular}{lrrr}
+\toprule
+gpu & forward time & forward backward & training time \\
+\midrule
+gpt2small 2wmn10 & 0.766 & 6.538 & 8.251 \\
+gpt2medium & 9.624 & 0.000 & 0.000 \\
+gpt2large & 0.000 & 0.000 & 0.000 \\
+\bottomrule
+\end{tabular}
+
+Variance time
+\begin{tabular}{lrrr}
+\toprule
+gpu & forward time & forward backward & training time \\
+\midrule
+gpt2small 2wm n10 & 0.234 & 450.631 & 19.977 \\
+gpt2medium & 34.019 & 0.000 & 0.000 \\
+gpt2large & 0.000 & 0.000 & 0.000 \\
+\bottomrule
+\end{tabular}
+
+\begin{tabular}{lrrr}
+\toprule
+gpu & forward time & forward backward & training time \\
+\midrule
+gpt2small mean 2wm n10 & 0.655 & 1.928 & 2.048 \\
+var & 0.072 & 0.021 & 0.002 \\
+\bottomrule
+\end{tabular}
+
+\begin{tabular}{lrrr}
+\toprule
+gpu & forward time & forward backward & training time \\
+\midrule
+gpt2small mean 30wm n10 & 0.668 & 1.975 & 2.085 \\
+var & 0.088 & 0.085 & 0.005 \\
+\bottomrule
+\end{tabular}
+
+\begin{tabular}{lrrr}
+\toprule
+gpu & forward time & forward backward & training time \\
+\midrule
+gpt2small mean 30wm n100 & 0.695 & 5.005 & 8.279 \\
+var & 0.150 & 601.117 & 19.218 \\
+\bottomrule
+\end{tabular}
+
+\subsection{A6000 performances}
+\subsubsection{Warmup step $0$ and $n=100$}
+\begin{tabular}{lrrr}
+\toprule
+gpu & forwardtime & forwardbackward & trainingtime \\
+\midrule
+Mean small & 0.1896 & 0.5016 & 0.5376 \\
+Var Small & 6.4360 & 0.1905 & 0.0136 \\
+Mean Medium & 0.5298 & 1.5143 & 1.6143 \\
+Var medium & 0.0003 & 0.0017 & 0.0019 \\
+\bottomrule
+\end{tabular}
+\subsubsection{Warmup step $10$ and $n=100$}
+\begin{tabular}{lrrr}
+\toprule
+gpu & forwardtime & forwardbackward & trainingtime \\
+\midrule
+Mean small & 0.1676 & 0.5016 & 0.5376 \\
+Var Small & 0.0431 & 0.1905 & 0.0136 \\
+Mean medium & 0.5308 & 1.5139 & 1.6125 \\
+Var medium & 0.0002 & 0.0012 & 0.0019 \\
+\bottomrule
+\end{tabular}
+
+\section{Nsight analysis of the GPU work}
+
+\begin{tabular}{lrrr}
+\toprule
+operations & forwardpass & forwardbackward & training \\
+\midrule
+Matmuls & 0.560 & 0.580 & 0.540 \\
+elementwise & 0.105 & 0.130 & 0.110 \\
+vectorize & 0.229 & 0.180 & 0.270 \\
+\bottomrule
+\end{tabular}
+
+Fact:About $40$ pourcent of the GPU time is on elementwise operations. But, notice that the elementwise do little computations.
+So the limitations is due to the fact that the kernels are limited by memory traffic.
+
+\subsection{Breakdown of the attention computation}
+\begin{tabular}{lrl}
+\toprule
+operations & time & Flops \\
+\midrule
+softmax & 1.193 & $5BHT^{2}$ \\
+QueryKey & 0.569 & $2BHT^{2}d_{head}$ \\
+reshape & 0.228 & $BHT^{2}$ \\
+Value & 0.510 & $BHT^{2}d_{head}$ \\
+Output & 0.430 & $BHT^{2}d_{head}$ \\
+\bottomrule
+\end{tabular}
+The softmax takes too much time compared to what it is supposed to take !
+
+\section{On the mixed-precision}
+\subsection{On the rounding errors}
+\begin{tabular}{lr}
+\toprule
+operations & error \\
+\midrule
+FP32 end-to-end & 10.0001 \\
+FP16 end-to-end & 9.9531 \\
+FP32 -> FP16 & 10.0021 \\
+FP32->FP16->FP32 & 10.0021 \\
+\bottomrule
+\end{tabular}
+\subsection{Training a small neural network}
+\begin{enumerate}
+    \item after linear1 dtypetorch.float16
+    \item after layernorm dtypetorch.float32
+    \item after linear2 dtypetorch.float16
+
+\end{enumerate}
+and 
+\begin{enumerate}
+    \item input dtypetorch.float16
+    \item linear1 dtypetorch.float32
+    \item layer dtypetorch.float32
+    \item linear2 dtypetorch.float32
+    \item output dtypetorch.float16
+    \item loss dtypetorch.float32
+
+\end{enumerate}
+and 
+\begin{enumerate}
+    \item linear1 grad dtypetorch.float32
+    \item linear2 grad dtypetorch.float32
+
+\end{enumerate}
+
+\end{document}

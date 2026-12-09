@@ -1,0 +1,31 @@
+On the explanation of the different delays
+
+1. my first impression was that the first few steps were slow because it needed to build once again the computational graph, but actually it is not the case
+-> ChatGPT Your explanation needs one correction: 
+ordinary PyTorch rebuilds the autograd graph on every differentiable forward pass. 
+During the forward, it records operations and saves tensors needed for differentiation; backward then uses that information.
+ This recurring graph construction is not a cost that disappears after the first iteration. 
+Also, your "forward" mode uses torch.no_grad(), so it does not construct an autograd graph at all.
+
+
+2. Some more serious changes due to warmups or not 
+What warmup can remove is first-use initialization associated with executing those operations:
+- CUDA kernels and libraries may be loaded when first needed. PyTorch’s benchmarking tutorial explicitly illustrates a slow first matrix multiplication caused by loading cuBLAS; NVIDIA also documents how lazy kernel loading can affect measurements. PyTorch Tutorials 2.15.0+cu132 documentation
+- Initial memory allocations can be more expensive than later allocations served from PyTorch’s caching allocator. PyTorch 2.15 documentation
+- An optimizer’s first update may allocate its state. PyTorch’s Adam does this lazily; whether your custom AdamW does the same depends on its implementation. GitHub
+
+
+
+3. What do we learn by looking at Nvsight ?
+The first scaled dot attention lasts for 76 ms contrary to the following ones that are only 1ms. The explanation
+Loading the GPU code: CUDA loads each kernel's code into GPU memory the first time that kernel is used (lazy loading).
+cuBLAS setup: the first matrix multiply creates a cuBLAS handle and its workspace. Remember the tiny bar in your cuBLAS row near the start?
+Memory allocation: PyTorch's caching allocator has to request real GPU memory (cudaMalloc) the first time. After that it reuses its pool.
+Python-side caches: model.py uses einx and einops. These libraries analyse each new pattern and shape the first time they see it, then cache the result.
+
+4. A CPU-side NVTX range measures CPU time, not GPU time
+This catches almost everyone. CUDA kernel launches are asynchronous: Python queues the kernel and moves on immediately. So an NVTX range on the python thread measures how long the CPU took to submit the work, not how long the GPU took to run it.
+
+
+5. Name of the kernels, we see
+ampere_sgemm_128x64_tn est un nom de noyau (kernel) interne de la bibliothèque cuBLAS de NVIDIA, conçu pour exécuter une multiplication matricielle en simple précision (SGEMM, FP32) sur l'architecture Ampere (et les architectures plus récentes compatibles
